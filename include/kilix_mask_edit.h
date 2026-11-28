@@ -42,7 +42,7 @@ extern "C" {
 #endif
 
 /* Odd sizes only; even ones have no centre cell to sit under the pointer. */
-#define KMASKEDIT_BRUSH_MAX 15
+#define KMASKEDIT_BRUSH_MAX 101
 
 /* Beyond this, a frame is cheaper than the patches: see
  * kmaskedit_take_damage(). */

@@ -52,6 +52,10 @@ typedef struct app {
     const char *path;
     char message[160];
     bool help;
+    bool erase;
+    bool baseline_pending;
+    int page;
+    int hover_key;
     bool chrome_dirty;
     bool quitting;
     bool confirm_quit;
@@ -190,11 +194,23 @@ static bool handle_key(app *state, const kittykb_event *event, int view_w,
         state->chrome_dirty = true;
         return true;
     }
+    if (key == 'b' || key == 'r' || key == 'w' || key == 'p') state->erase = false;
     switch (key) {
+    case '~': state->page = (state->page + 1) % kmask_ui_pages(view_w); break;
+    case 'e': state->erase = true; kmaskedit_set_tool(editor, KMASKEDIT_TOOL_BRUSH); break;
+    case 'S': kmaskedit_set_brush(editor, 5); break;
+    case 'M': kmaskedit_set_brush(editor, 21); break;
+    case 'L': kmaskedit_set_brush(editor, 51); break;
+    case '<':
+    case '>': {
+        int region = kmaskedit_get_region(editor) + (key == '>' ? 1 : -1);
+        if (region >= 1 && region <= 255) kmaskedit_set_region(editor, (uint8_t)region);
+        break;
+    }
     case 'q':
         if (kmaskedit_modified(editor) && !state->confirm_quit) {
             state->confirm_quit = true;
-            say(state, "unsaved changes - q again to discard, s to save");
+            say(state, "Unsaved changes: choose Close again to discard, or Save to keep.");
             return true;
         }
         return false;
@@ -333,27 +349,59 @@ static void draw_status(sr_canvas *frame, const app *state, int width,
         state->rect_known &&
             (kmaskedit_revision(state->editor) != state->rect_revision ||
              kmaskedit_get_region(state->editor) != state->rect_region),
-        state->rect_cap
+        state->rect_cap, state->page, state->hover_key, state->erase
     };
 
     kmask_ui_status(frame, view_h, width, state->editor, &chrome);
 }
 
 static void handle_mouse(app *state, const kittyin_mouse_event *mouse,
-                         int origin_x, int origin_y)
+                         int origin_x, int origin_y, int width, int view_h)
 {
     /* A pixel report is relative to the terminal; the frame is centred
      * inside it, and the editor's view starts at the frame's corner. */
     const int x = (int)mouse->x - origin_x;
     const int y = (int)mouse->y - origin_y;
 
+    int button = kmask_ui_button(width, x, y - view_h, state->page);
+    if (button != state->hover_key) {
+        state->hover_key = button;
+        state->chrome_dirty = true;
+    }
     if (state->help) {
+        if (mouse->action == KITTYIN_MOUSE_PRESS) {
+            state->help = false;
+            kmaskedit_damage_all(state->editor);
+        }
+        return;
+    }
+    if (y >= view_h || y < 0 || x < 0 || x >= width) {
+        if (kmaskedit_stroking(state->editor) && mouse->action == KITTYIN_MOUSE_RELEASE)
+            kmaskedit_release(state->editor, x < 0 ? 0 : x >= width ? width-1 : x,
+                              y < 0 ? 0 : y >= view_h ? view_h-1 : y);
+        kmaskedit_hover(state->editor, -1, -1);
+        if (mouse->action == KITTYIN_MOUSE_PRESS && mouse->button == 1 && button) {
+            state->baseline_pending = button == 'B';
+            if (state->baseline_pending) say(state, "Click the picture to place the baseline.");
+            else {
+                kittykb_event event = {.key = (uint32_t)button};
+                if (!handle_key(state, &event, width, view_h)) state->quitting = true;
+            }
+        }
+        return;
+    }
+    if (state->baseline_pending && mouse->action == KITTYIN_MOUSE_PRESS) {
+        kittykb_event event = {.key = 'B'};
+        kmaskedit_hover(state->editor, x, y);
+        state->baseline_pending = false;
+        (void)handle_key(state, &event, width, view_h);
         return;
     }
     switch ((kittyin_mouse_action)mouse->action) {
     case KITTYIN_MOUSE_PRESS:
+        state->confirm_quit = false;
         kmaskedit_press(state->editor, x, y,
-                        mouse->button == 3u ? KMASKEDIT_BUTTON_ERASE
+                        mouse->button == 3u || state->erase ? KMASKEDIT_BUTTON_ERASE
                                             : KMASKEDIT_BUTTON_PAINT);
         state->chrome_dirty = true;
         break;
@@ -418,6 +466,8 @@ int kmask_run(kmaskedit *editor, kmask *mask, const char *path, int rect_cap,
      * graphics placement, so the editor draws its own. */
     options.mouse_tracking = KITTYIN_MOUSE_TRACKING_MOTION;
     options.pixel_mouse = true;
+    options.framebuffer.max_width = 8192;
+    options.framebuffer.max_height = 8192;
     options.focus_events = true;
 
     if (kittyts_start(&session, STDIN_FILENO, STDOUT_FILENO, &options) != 0) {
@@ -489,7 +539,7 @@ int kmask_run(kmaskedit *editor, kmask *mask, const char *path, int rect_cap,
             } else if (event.kind == KITTYIN_EVENT_MOUSE) {
                 handle_mouse(&state, &event.data.mouse,
                              kittyts_origin_x(&session),
-                             kittyts_origin_y(&session));
+                             kittyts_origin_y(&session), width, view_h);
             } else if (event.kind == KITTYIN_EVENT_FOCUS &&
                        !event.data.focus.focused) {
                 /* The pointer is somewhere else now, so stop drawing a

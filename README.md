@@ -366,3 +366,10 @@ things it does need to get right:
 ## License
 
 MIT. See `LICENSE`.
+
+The mouse toolbar sits below the picture. Click **Brush** or **Eraser**, then
+drag over the image. **Size +** and **Size -** adjust the footprint by two
+cells. The size presets jump to 5, 21 or 51 cells. **More tools** cycles
+through the available controls, including regions, zoom, grid and help.
+**Save** writes the mask. **Close** asks for a second click before discarding
+unsaved edits. The keyboard shortcuts and right-button erase still work.

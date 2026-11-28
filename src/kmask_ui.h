@@ -12,7 +12,12 @@
 #include "kilix_mask_edit.h"
 
 /* Two lines of the 8x16 face, with breathing room. */
-#define KMASK_UI_STATUS_HEIGHT 40
+#define KMASK_UI_STATUS_HEIGHT 128
+#define KMASK_UI_TOOLBAR_HEIGHT 88
+
+/* Pointer and renderer use identical button geometry. */
+int kmask_ui_button(int width, int x, int y, int page);
+int kmask_ui_pages(int width);
 
 /*
  * What the strip reports that the editor does not already know.
@@ -40,6 +45,9 @@ typedef struct kmask_ui_state {
     /* 0 when no budget was configured, in which case the count is
      * reported without a verdict on it. */
     int rect_cap;
+    int page;
+    int hover_key;
+    bool erase;
 } kmask_ui_state;
 
 /*

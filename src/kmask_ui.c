@@ -36,6 +36,73 @@ static const char *base_name(const char *path)
     return slash != NULL ? slash + 1 : path;
 }
 
+typedef struct control { int key; const char *label; } control;
+
+static const control controls[] = {
+    {'b', "Brush"}, {'e', "Eraser"}, {'[', "Size -"}, {']', "Size +"},
+    {'r', "Rectangle"}, {'u', "Undo"}, {'R', "Redo"}, {'s', "Save"},
+    {'q', "Close"}, {'S', "Small (5)"}, {'M', "Medium (21)"}, {'L', "Large (51)"},
+    {'w', "Wand"}, {'p', "Pick region"}, {',', "Tolerance -"}, {'.', "Tolerance +"},
+    {'-', "Zoom out"}, {'+', "Zoom in"}, {'f', "Fit"}, {'g', "Grid"},
+    {'<', "Region -"}, {'>', "Region +"}, {'c', "Clear region"}, {'?', "Help"},
+    {'h', "Pan left"}, {'l', "Pan right"}, {'k', "Pan up"}, {'j', "Pan down"},
+    {'m', "Marks"}, {'n', "Recount"}, {'B', "Set baseline"}, {'x', "Unset base"}
+};
+
+static int columns(int width)
+{
+    int n = width / (width >= 1800 ? 210 : 110);
+    return n < 2 ? 2 : n > 9 ? 9 : n;
+}
+
+int kmask_ui_pages(int width)
+{
+    int per = columns(width) * 2 - 1;
+    return ((int)(sizeof(controls) / sizeof(controls[0])) + per - 1) / per;
+}
+
+static control button_at(int width, int page, int slot)
+{
+    int per = columns(width) * 2 - 1;
+    if (slot == per) return (control){'~', "More tools"};
+    int index = (page % kmask_ui_pages(width)) * per + slot;
+    return index < (int)(sizeof(controls) / sizeof(controls[0]))
+        ? controls[index] : (control){0, ""};
+}
+
+int kmask_ui_button(int width, int x, int y, int page)
+{
+    if (width <= 0 || x < 0 || x >= width || y < 0 || y >= KMASK_UI_TOOLBAR_HEIGHT)
+        return 0;
+    return button_at(width, page, (y / 44) * columns(width) + x * columns(width) / width).key;
+}
+
+static void toolbar(sr_canvas *out, int y, int width, const kmaskedit *editor,
+                    const kmask_ui_state *state)
+{
+    int cols = columns(width);
+    kmaskedit_tool tool = kmaskedit_get_tool(editor);
+    for (int i = 0; i < 2 * cols; i++) {
+        control button = button_at(width, state->page, i);
+        if (!button.key) continue;
+        int left = (i % cols) * width / cols;
+        int right = (i % cols + 1) * width / cols;
+        int top = y + i / cols * 44;
+        bool selected = (button.key == 'e' && state->erase) ||
+            (!state->erase && ((button.key == 'b' && tool == KMASKEDIT_TOOL_BRUSH) ||
+             (button.key == 'r' && tool == KMASKEDIT_TOOL_RECT) ||
+             (button.key == 'w' && tool == KMASKEDIT_TOOL_WAND) ||
+             (button.key == 'p' && tool == KMASKEDIT_TOOL_PICK)));
+        int scale = width >= 1800 && sr_text_width(button.label, 2) < right-left-8 ? 2 : 1;
+        sr_fill_rect(out, (float)(left+2), (float)(top+2), (float)(right-left-4), 40,
+                     selected ? 0x0064bea0u : state->hover_key == button.key ?
+                     0x00435c6bu : 0x00283b46u, 1.0f);
+        sr_text(out, (float)((left+right-sr_text_width(button.label, scale))/2),
+                (float)(top+22-8*scale), button.label,
+                selected ? 0x000e2822u : 0x00edf5f4u, 1.0f, scale);
+    }
+}
+
 void kmask_ui_status(
     sr_canvas *out,
     int y,
@@ -60,6 +127,9 @@ void kmask_ui_status(
                  (float)KMASK_UI_STATUS_HEIGHT, BAR_RGB, 1.0f);
     sr_fill_rect(out, 0.0f, (float)y, (float)width, 1.0f, BAR_EDGE_RGB, 1.0f);
 
+    toolbar(out, y, width, editor, state);
+    y += KMASK_UI_TOOLBAR_HEIGHT;
+
     /* A swatch, because a region number is not a colour and the colour is
      * what is actually on screen. */
     sr_fill_rect(out, (float)cursor_x, (float)(y + 9), 12.0f, 12.0f,
@@ -68,7 +138,7 @@ void kmask_ui_status(
     cursor_x += 18;
 
     (void)snprintf(line, sizeof(line), "%s  region %u%s%s  size %d  %.2fx",
-                   tool_name(kmaskedit_get_tool(editor)), (unsigned)region,
+                   state->erase ? "eraser" : tool_name(kmaskedit_get_tool(editor)), (unsigned)region,
                    (name != NULL && name[0] != '\0') ? " " : "",
                    (name != NULL && name[0] != '\0') ? name : "",
                    kmaskedit_get_brush(editor),
@@ -122,8 +192,7 @@ void kmask_ui_status(
     sr_text(out, 8.0f, (float)(y + 22),
             message != NULL && message[0] != '\0'
                 ? message
-                : "? keys   s save   u undo   1-9 region   b r w p tools"
-                  "   q quit",
+                : "Drag to paint. Choose Size - or Size + to resize. More tools cycles pages.",
             message != NULL && message[0] != '\0' ? TEXT_RGB : DIM_RGB, 1.0f,
             1);
 }
