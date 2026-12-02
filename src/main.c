@@ -161,9 +161,10 @@ static bool open_mask(const arguments *options, const sr_canvas *image,
     int width = options->width;
     int height = options->height;
 
-    if (options->mask_path != NULL && access(options->mask_path, R_OK) == 0) {
+    if (options->mask_path != NULL &&
+        (access(options->mask_path, F_OK) == 0 || errno != ENOENT)) {
         if (!kmask_load(mask, options->mask_path)) {
-            (void)fprintf(stderr, "kilix-mask: %s is not a mask this "
+            (void)fprintf(stderr, "kilix-mask: %s cannot be opened or is not a mask this "
                                   "reads\n", options->mask_path);
             return false;
         }

@@ -1,3 +1,4 @@
+#define _XOPEN_SOURCE 700
 /*
  * The region model and its file format.
  *
@@ -17,6 +18,9 @@
 
 #include "kilix_mask.h"
 
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1020,7 +1024,7 @@ done:
     return ok;
 }
 
-bool kmask_save(const kmask *mask, const char *path)
+static bool save_regular(const kmask *mask, const char *path)
 {
     uint8_t *encoded = NULL;
     size_t size = 0u;
@@ -1030,15 +1034,50 @@ bool kmask_save(const kmask *mask, const char *path)
     if (path == NULL || !kmask_encode(mask, &encoded, &size)) {
         return false;
     }
-    handle = fopen(path, "wb");
-    if (handle == NULL) {
+    struct stat previous;
+    bool exists = lstat(path, &previous) == 0;
+    if ((exists && (!S_ISREG(previous.st_mode) || access(path, W_OK) != 0)) ||
+        (!exists && errno != ENOENT)) {
         free(encoded);
         return false;
     }
-    ok = fwrite(encoded, 1u, size, handle) == size;
-    ok = fclose(handle) == 0 && ok;
+    size_t length = strlen(path) + sizeof(".XXXXXX");
+    char *temporary = malloc(length);
+    if (temporary == NULL) {
+        free(encoded);
+        return false;
+    }
+    snprintf(temporary, length, "%s.XXXXXX", path);
+    int fd = mkstemp(temporary);
+    ok = false;
+    if (fd >= 0) {
+        handle = fdopen(fd, "wb");
+        if (handle != NULL) {
+            ok = fwrite(encoded, 1, size, handle) == size;
+            if (exists && fchmod(fd, previous.st_mode & 0777) != 0) ok = false;
+            if (fclose(handle) != 0) ok = false;
+            if (ok) ok = rename(temporary, path) == 0;
+        } else {
+            close(fd);
+        }
+        if (!ok) unlink(temporary);
+    }
+    free(temporary);
     free(encoded);
     return ok;
+}
+
+bool kmask_save(const kmask *mask, const char *path)
+{
+    struct stat info;
+    if (path && lstat(path, &info) == 0 && S_ISLNK(info.st_mode)) {
+        char *resolved = realpath(path, NULL);
+        if (!resolved) return false;
+        bool ok = save_regular(mask, resolved);
+        free(resolved);
+        return ok;
+    }
+    return save_regular(mask, path);
 }
 
 bool kmask_load(kmask **mask, const char *path)
