@@ -159,7 +159,8 @@ $(BUILD_DIR)/test-marks: tests/test_marks.c src/kmask_marks.c \
 $(BUILD_DIR)/test-image: tests/test_image.c tests/image_fixtures.h \
 		$(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(EDIT_CPPFLAGS) -Itests $(CFLAGS) $(LDFLAGS) $< \
-		$(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) $(LDLIBS) $(EDIT_LDLIBS) -o $@
+		$(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) $(LDLIBS) $(EDIT_LDLIBS) \
+		-lpthread -o $@
 
 $(BENCH): benchmarks/bench_rects.c $(STATIC_LIB) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< $(STATIC_LIB) $(LDLIBS) -o $@

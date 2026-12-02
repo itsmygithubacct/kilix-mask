@@ -1,5 +1,6 @@
 #include "kilix_mask_image.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,6 +76,10 @@ test_real_files_of_every_kind(void)
     FIXTURE(palette_trns); /* colour 3 with tRNS */
     FIXTURE(greyalpha8);   /* colour 4 */
     FIXTURE(rgba8);        /* colour 6 */
+    FIXTURE(grey8_trns);   /* colour 0 with a tRNS key */
+    FIXTURE(grey16_trns);  /* key matched on all 16 bits, not the high byte */
+    FIXTURE(grey1_trns);   /* key on a sub-byte sample */
+    FIXTURE(rgb8_trns);    /* colour 2 with a tRNS key */
 #undef FIXTURE
     return true;
 }
@@ -448,6 +453,41 @@ test_format_is_chosen_by_content(void)
     return true;
 }
 
+static void *load_a_missing_plate(void *unused)
+{
+    sr_canvas canvas;
+
+    (void)unused;
+    return kmask_image_load(&canvas, "/nonexistent/kilix-mask-plate.png")
+               ? NULL : (void *)kmask_image_error();
+}
+
+/* The reason a load failed belongs to the thread that asked: another
+ * thread's failure must neither replace it nor appear after a success. */
+static bool
+test_errors_stay_on_their_thread(void)
+{
+    sr_canvas canvas;
+    pthread_t other;
+    void *other_error = NULL;
+
+    CHECK(kmask_image_decode(&canvas, fixture_rgb8, sizeof(fixture_rgb8)));
+    sr_canvas_free(&canvas);
+    CHECK(kmask_image_error() == NULL);
+    CHECK(pthread_create(&other, NULL, load_a_missing_plate, NULL) == 0);
+    CHECK(pthread_join(other, &other_error) == 0);
+    CHECK(other_error != NULL &&
+          strstr((const char *)other_error, "opened") != NULL);
+    CHECK(kmask_image_error() == NULL);
+
+    CHECK(!kmask_image_decode(&canvas, fixture_rgb8, 20u));
+    CHECK(kmask_image_error() != NULL);
+    CHECK(pthread_create(&other, NULL, load_a_missing_plate, NULL) == 0);
+    CHECK(pthread_join(other, &other_error) == 0);
+    CHECK(strstr(kmask_image_error(), "opened") == NULL);
+    return true;
+}
+
 typedef bool (*test_function)(void);
 
 typedef struct test_case {
@@ -466,7 +506,8 @@ main(void)
         {"interlaced is refused by name",
          test_interlaced_is_refused_by_name},
         {"rejections", test_rejections},
-        {"format is chosen by content", test_format_is_chosen_by_content}
+        {"format is chosen by content", test_format_is_chosen_by_content},
+        {"errors stay on their thread", test_errors_stay_on_their_thread}
     };
     size_t passed = 0u;
 

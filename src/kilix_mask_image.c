@@ -32,7 +32,9 @@ typedef struct png_header {
     int channels;
 } png_header;
 
-static const char *g_error;
+/* Per thread, as the header promises: one process-wide pointer let a
+ * load on one thread replace or clear another thread's reason. */
+static _Thread_local const char *g_error;
 
 const char *kmask_image_error(void)
 {
@@ -177,6 +179,16 @@ static unsigned sample(const uint8_t *line, size_t index, int depth,
     }
 }
 
+/* One sample at its stored depth, unscaled: what a tRNS colour key is
+ * compared against, before 16-bit samples lose their low byte. */
+static unsigned raw_sample(const uint8_t *line, size_t index, int depth)
+{
+    if (depth == 16) {
+        return ((unsigned)line[index * 2u] << 8) | line[index * 2u + 1u];
+    }
+    return sample(line, index, depth, false);
+}
+
 static bool read_header(const uint8_t *payload, uint32_t length,
                         png_header *header)
 {
@@ -220,6 +232,8 @@ bool kmask_image_decode(sr_canvas *canvas, const uint8_t *data, size_t size)
     uint8_t palette[256][3];
     uint8_t palette_alpha[256];
     size_t palette_count = 0u;
+    unsigned key[3] = {0u, 0u, 0u};
+    bool have_key = false;
     uint8_t *idat = NULL;
     size_t idat_size = 0u;
     size_t idat_used = 0u;
@@ -287,11 +301,21 @@ bool kmask_image_decode(sr_canvas *canvas, const uint8_t *data, size_t size)
             palette_count = length / 3u;
             (void)memcpy(palette, payload, length);
         } else if (memcmp(type, "tRNS", 4u) == 0) {
-            /* Only the palette form is honoured.  Colour-key
-             * transparency on a photograph is vanishingly rare and
-             * getting it wrong would punch holes in the picture. */
+            /* A palette gets an alpha per entry; grey and truecolour get
+             * one colour key, a 16-bit sample per channel, and only the
+             * pixels exactly matching it are transparent.  A malformed
+             * chunk is ignored, as the alpha forms have their own. */
             if (have_header && header.colour == 3 && length <= 256u) {
                 (void)memcpy(palette_alpha, payload, length);
+            } else if (have_header && header.colour == 0 && length == 2u) {
+                key[0] = ((unsigned)payload[0] << 8) | payload[1];
+                have_key = true;
+            } else if (have_header && header.colour == 2 && length == 6u) {
+                for (size_t i = 0u; i < 3u; i++) {
+                    key[i] = ((unsigned)payload[i * 2u] << 8) |
+                             payload[i * 2u + 1u];
+                }
+                have_key = true;
             }
         } else if (memcmp(type, "IDAT", 4u) == 0) {
             (void)memcpy(idat + idat_used, payload, length);
@@ -354,6 +378,10 @@ bool kmask_image_decode(sr_canvas *canvas, const uint8_t *data, size_t size)
                 r = sample(line, base, header.depth, true);
                 g = r;
                 b = r;
+                if (have_key &&
+                    raw_sample(line, base, header.depth) == key[0]) {
+                    a = 0u;
+                }
                 break;
             case 4:
                 r = sample(line, base, header.depth, true);
@@ -382,6 +410,12 @@ bool kmask_image_decode(sr_canvas *canvas, const uint8_t *data, size_t size)
                 r = sample(line, base, header.depth, true);
                 g = sample(line, base + 1u, header.depth, true);
                 b = sample(line, base + 2u, header.depth, true);
+                if (have_key && header.colour == 2 &&
+                    raw_sample(line, base, header.depth) == key[0] &&
+                    raw_sample(line, base + 1u, header.depth) == key[1] &&
+                    raw_sample(line, base + 2u, header.depth) == key[2]) {
+                    a = 0u;
+                }
                 break;
             }
             out[x] = (a << 24) | (r << 16) | (g << 8) | b;
