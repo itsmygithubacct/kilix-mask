@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "test_dir.h"
+
 #define CHECK(condition)                                                      \
     do {                                                                      \
         if (!(condition)) {                                                   \
@@ -13,7 +15,7 @@
         }                                                                     \
     } while (false)
 
-static const char *PATH = "build/test-marks.tmp";
+static char PATH[256];
 
 static bool write_file(const char *text)
 {
@@ -88,7 +90,7 @@ test_refuses_what_it_cannot_read(void)
     CHECK(write_file("rect 1 2 3 4 1FFFFFFF too wide\n"));
     CHECK(!kmask_marks_load(&marks, PATH, error, sizeof(error)));
 
-    CHECK(!kmask_marks_load(&marks, "build/definitely-not-here", error,
+    CHECK(!kmask_marks_load(&marks, KMASK_TEST_DIR "/definitely-not-here", error,
                             sizeof(error)));
     CHECK(strstr(error, "cannot be opened") != NULL);
     CHECK(!kmask_marks_load(NULL, PATH, error, sizeof(error)));
@@ -175,6 +177,7 @@ main(void)
     };
     size_t passed = 0u;
 
+    test_path(PATH, sizeof(PATH), "test-marks", ".tmp");
     for (size_t index = 0u; index < sizeof(tests) / sizeof(tests[0]); ++index) {
         const bool ok = tests[index].function();
 

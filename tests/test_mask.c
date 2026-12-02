@@ -6,6 +6,8 @@
 #include <unistd.h>
 #include <zlib.h>
 
+#include "test_dir.h"
+
 #define CHECK(condition)                                                      \
     do {                                                                      \
         if (!(condition)) {                                                   \
@@ -572,7 +574,7 @@ test_file_round_trip(void)
     kmask *back = NULL;
     char path[256];
 
-    (void)snprintf(path, sizeof(path), "build/mask-%ld.png", (long)getpid());
+    test_path(path, sizeof(path), "mask", ".png");
     CHECK(kmask_create(&mask, 200, 100, 5));
     kmask_fill_rect(mask, 10, 10, 60, 40, 4u);
     CHECK(kmask_region_set_name(mask, 4u, "tree"));
@@ -586,9 +588,9 @@ test_file_round_trip(void)
      * caller reusing one must free what it already holds. */
     kmask_free(back);
     back = NULL;
-    CHECK(!kmask_load(&back, "build/definitely-not-here.png"));
+    CHECK(!kmask_load(&back, KMASK_TEST_DIR "/definitely-not-here.png"));
     CHECK(back == NULL);
-    CHECK(!kmask_save(mask, "build/no/such/dir/x.png"));
+    CHECK(!kmask_save(mask, KMASK_TEST_DIR "/no/such/dir/x.png"));
 
     (void)remove(path);
     kmask_free(back);

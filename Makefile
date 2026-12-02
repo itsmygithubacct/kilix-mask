@@ -59,6 +59,9 @@ EDIT_OBJECTS := $(BUILD_DIR)/kilix_mask_edit.o \
 SR_OBJECT := $(BUILD_DIR)/vendor/soft_raster.o
 VENDOR_CFLAGS := $(CFLAGS) -Wno-conversion -Wno-sign-conversion
 
+# Suites write scratch files under the build directory they belong to.
+TEST_CPPFLAGS := -DKMASK_TEST_DIR='"$(BUILD_DIR)"'
+
 TESTS := $(BUILD_DIR)/test-mask $(BUILD_DIR)/test-rects \
 	$(BUILD_DIR)/test-edit $(BUILD_DIR)/test-image $(BUILD_DIR)/test-marks
 
@@ -140,8 +143,8 @@ $(COMMAND): $(wildcard src/*.h) $(CMD_SOURCES) $(CMD_VENDOR_OBJECTS) $(EDIT_LIB)
 		$(CMD_SOURCES) $(CMD_VENDOR_OBJECTS) $(EDIT_LIB) $(STATIC_LIB) \
 		$(SR_OBJECT) $(LDLIBS) $(CMD_LDLIBS) -o $@
 
-$(BUILD_DIR)/test-%: tests/test_%.c $(STATIC_LIB) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< $(STATIC_LIB) $(LDLIBS) -o $@
+$(BUILD_DIR)/test-%: tests/test_%.c tests/test_dir.h $(STATIC_LIB) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< $(STATIC_LIB) $(LDLIBS) -o $@
 
 $(BUILD_DIR)/test-edit: tests/test_edit.c $(EDIT_LIB) $(STATIC_LIB) \
 		$(SR_OBJECT) | $(BUILD_DIR)
@@ -150,15 +153,15 @@ $(BUILD_DIR)/test-edit: tests/test_edit.c $(EDIT_LIB) $(STATIC_LIB) \
 
 # Marks belong to the command rather than either library, so the test
 # compiles that source directly.
-$(BUILD_DIR)/test-marks: tests/test_marks.c src/kmask_marks.c \
+$(BUILD_DIR)/test-marks: tests/test_marks.c tests/test_dir.h src/kmask_marks.c \
 		$(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(EDIT_CPPFLAGS) -Isrc $(CFLAGS) $(LDFLAGS) \
+	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(EDIT_CPPFLAGS) -Isrc $(CFLAGS) $(LDFLAGS) \
 		tests/test_marks.c src/kmask_marks.c \
 		$(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) $(LDLIBS) $(EDIT_LDLIBS) -o $@
 
 $(BUILD_DIR)/test-image: tests/test_image.c tests/image_fixtures.h \
-		$(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(EDIT_CPPFLAGS) -Itests $(CFLAGS) $(LDFLAGS) $< \
+		tests/test_dir.h $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(EDIT_CPPFLAGS) -Itests $(CFLAGS) $(LDFLAGS) $< \
 		$(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) $(LDLIBS) $(EDIT_LDLIBS) \
 		-lpthread -o $@
 

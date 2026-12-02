@@ -8,6 +8,7 @@
 #include <zlib.h>
 
 #include "image_fixtures.h"
+#include "test_dir.h"
 
 #define CHECK(condition)                                                      \
     do {                                                                      \
@@ -422,10 +423,13 @@ test_rejections(void)
 static bool
 test_format_is_chosen_by_content(void)
 {
-    const char *png_path = "build/test-image-content.png";
-    const char *ppm_path = "build/test-image-content.ppm";
+    char png_path[256];
+    char ppm_path[256];
     sr_canvas canvas;
     FILE *file;
+
+    test_path(png_path, sizeof(png_path), "test-image-content", ".png");
+    test_path(ppm_path, sizeof(ppm_path), "test-image-content", ".ppm");
 
     /* A PPM wearing a .png name. */
     file = fopen(png_path, "wb");
