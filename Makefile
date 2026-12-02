@@ -1,3 +1,4 @@
+.DEFAULT_GOAL := all
 PROJECT := kilix-mask
 BUILD_DIR ?= build
 PREFIX ?= /usr/local
@@ -60,6 +61,10 @@ VENDOR_CFLAGS := $(CFLAGS) -Wno-conversion -Wno-sign-conversion
 
 TESTS := $(BUILD_DIR)/test-mask $(BUILD_DIR)/test-rects \
 	$(BUILD_DIR)/test-edit $(BUILD_DIR)/test-image $(BUILD_DIR)/test-marks
+
+TESTS += $(BUILD_DIR)/test-shortcuts
+$(BUILD_DIR)/test-shortcuts: tests/test_shortcuts.c $(COMMAND)
+	$(CC) $(CPPFLAGS) $(CMD_CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< src/kmask_ui.c src/kmask_marks.c $(CMD_VENDOR_OBJECTS) $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) $(LDLIBS) $(CMD_LDLIBS) -o $@
 
 BENCH := $(BUILD_DIR)/bench-rects
 

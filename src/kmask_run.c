@@ -178,7 +178,8 @@ static bool handle_key(app *state, const kittykb_event *event, int view_w,
                        int view_h)
 {
     kmaskedit *editor = state->editor;
-    const uint32_t key = event->key;
+    const uint32_t key = (event->modifiers & KITTYKB_MOD_SHIFT) && event->shifted_key
+                             ? event->shifted_key : event->key;
 
     if (event->action == KITTYKB_ACTION_RELEASE) {
         return true;
