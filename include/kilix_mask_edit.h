@@ -214,6 +214,14 @@ bool kmaskedit_can_undo(const kmaskedit *editor);
 bool kmaskedit_can_redo(const kmaskedit *editor);
 
 /*
+ * Whether an edit was abandoned since the last call because its undo
+ * entry could not be stored, clearing the report.  Such an edit is rolled
+ * back whole rather than left half made, so there is nothing to repair;
+ * the caller only has to tell the person it did not happen.
+ */
+bool kmaskedit_take_failure(kmaskedit *editor);
+
+/*
  * Whether the mask differs from the last point it was marked saved.  The
  * editor never touches a file; the caller saves and then says so.
  */

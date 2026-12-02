@@ -40,7 +40,8 @@ typedef struct kmask_rect {
  * Writes up to `capacity` rects and returns how many were written;
  * `needed` receives the number required, so a caller can size a buffer
  * from a first call that passes capacity 0.  A region that is not painted
- * anywhere needs none, which is not an error.
+ * anywhere needs none, which is not an error.  If working memory cannot
+ * be allocated nothing is written, `needed` is 0 and errno is ENOMEM.
  *
  * The cover is exact rather than minimal - finding the minimum rectangle
  * cover of an arbitrary shape is expensive, and this runs while somebody
@@ -67,7 +68,8 @@ size_t kmask_cover(
  *
  * Returns false when the region is unpainted - there is no bounding box
  * of nothing - or when the holes exceed `capacity`, with `needed` set so
- * the caller can decide whether to grow or to simplify.
+ * the caller can decide whether to grow or to simplify.  Also false, with
+ * `needed` 0 and errno ENOMEM, when working memory cannot be allocated.
  */
 bool kmask_decompose(
     const kmask *mask,

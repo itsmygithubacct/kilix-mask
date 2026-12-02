@@ -108,6 +108,10 @@ struct kmaskedit {
 
     undo_op pending;
     bool recording;
+    /* The pending edit could not record a cell, so it stops writing and is
+     * rolled back when it ends; failed is what the caller is told. */
+    bool pending_failed;
+    bool failed;
     /* One spare, so a new entry is always appended and then trimmed
      * rather than every caller having to make room first. */
     undo_op ops[UNDO_OPS_MAX + 1u];
@@ -289,14 +293,25 @@ static void undo_discard_redo(kmaskedit *editor)
     }
 }
 
+static void undo_pending(kmaskedit *editor);
+
 static void undo_begin(kmaskedit *editor)
 {
     editor->pending.count = 0u;
+    editor->pending_failed = false;
     editor->recording = true;
 }
 
 static void undo_end(kmaskedit *editor)
 {
+    if (editor->pending_failed) {
+        /* Part of the edit could not be recorded.  Keeping the part that
+         * was would leave a change no undo entry describes, so take it
+         * all back and report it instead. */
+        undo_pending(editor);
+        kmaskedit_damage_all(editor);
+        return;
+    }
     editor->recording = false;
     if (editor->pending.count == 0u && !editor->pending.baseline_region) {
         return;
@@ -359,13 +374,19 @@ static bool set_cell(kmaskedit *editor, int cx, int cy, uint8_t value)
     if (before == value) {
         return false;
     }
-    apply_cell(editor, cx, cy, value);
+    /* Recorded before it is written, so a cell is never changed without
+     * the entry that takes it back. */
     if (editor->recording) {
-        (void)undo_record(editor,
-                          (uint32_t)((size_t)cy * (size_t)editor->grid_width +
-                                     (size_t)cx),
-                          before, value);
+        if (editor->pending_failed ||
+            !undo_record(editor,
+                         (uint32_t)((size_t)cy * (size_t)editor->grid_width +
+                                    (size_t)cx),
+                         before, value)) {
+            editor->pending_failed = true;
+            return false;
+        }
     }
+    apply_cell(editor, cx, cy, value);
     return true;
 }
 
@@ -1130,6 +1151,10 @@ static void undo_pending(kmaskedit *editor)
     undo_op *op = &editor->pending;
 
     editor->recording = false;
+    if (editor->pending_failed) {
+        editor->pending_failed = false;
+        editor->failed = true;
+    }
     while (op->count > 0u) {
         const undo_cell *entry;
 
@@ -1227,6 +1252,16 @@ bool kmaskedit_set_baseline(kmaskedit *editor, uint8_t region,
 bool kmaskedit_can_undo(const kmaskedit *editor)
 {
     return editor != NULL && editor->op_cursor > 0u;
+}
+
+bool kmaskedit_take_failure(kmaskedit *editor)
+{
+    const bool failed = editor != NULL && editor->failed;
+
+    if (editor != NULL) {
+        editor->failed = false;
+    }
+    return failed;
 }
 
 bool kmaskedit_can_redo(const kmaskedit *editor)

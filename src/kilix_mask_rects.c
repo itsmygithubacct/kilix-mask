@@ -22,6 +22,7 @@
 
 #include "kilix_mask_rects.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,9 +55,11 @@ static void clear_cell(cover_state *state, int cx, int cy)
  * One sweep.  Returns the rectangle count, writing into `out` when it is
  * non-NULL and there is room; the count is returned regardless so a
  * caller can compare the two orientations without allocating for both.
+ * `scratch` holds width*height bytes and is overwritten; the caller owns
+ * it, so a sweep itself cannot fail.
  */
-static size_t sweep(const uint8_t *cells, int width, int height,
-                    int cell, int origin_x, int origin_y,
+static size_t sweep(const uint8_t *cells, uint8_t *scratch, int width,
+                    int height, int cell, int origin_x, int origin_y,
                     bool column_major, kmask_rect *out, size_t capacity)
 {
     cover_state state;
@@ -64,10 +67,7 @@ static size_t sweep(const uint8_t *cells, int width, int height,
     int seek_outer = 0;
     int seek_inner = 0;
 
-    state.remaining = malloc((size_t)width * (size_t)height);
-    if (state.remaining == NULL) {
-        return 0u;
-    }
+    state.remaining = scratch;
     (void)memcpy(state.remaining, cells, (size_t)width * (size_t)height);
     state.x0 = origin_x;
     state.y0 = origin_y;
@@ -171,41 +171,46 @@ static size_t sweep(const uint8_t *cells, int width, int height,
         }
         count++;
     }
-    free(state.remaining);
     return count;
 }
 
-/* Both orientations, keeping the smaller. */
-static size_t cover_cells(const uint8_t *cells, int width, int height,
-                          int cell, int origin_x, int origin_y,
-                          kmask_rect *out, size_t capacity, size_t *needed)
+/* Both orientations, keeping the smaller.  False, with errno ENOMEM and
+ * nothing written, when the scratch the sweeps share cannot be had. */
+static bool cover_cells(const uint8_t *cells, int width, int height,
+                        int cell, int origin_x, int origin_y,
+                        kmask_rect *out, size_t capacity, size_t *needed,
+                        size_t *written)
 {
+    uint8_t *scratch;
     size_t row_count;
     size_t column_count;
     bool column_major;
     size_t total;
 
+    *needed = 0u;
+    *written = 0u;
     if (width <= 0 || height <= 0) {
-        if (needed != NULL) {
-            *needed = 0u;
-        }
-        return 0u;
+        return true;
     }
-    row_count = sweep(cells, width, height, cell, origin_x, origin_y, false,
-                      NULL, 0u);
-    column_count = sweep(cells, width, height, cell, origin_x, origin_y, true,
-                         NULL, 0u);
+    scratch = malloc((size_t)width * (size_t)height);
+    if (scratch == NULL) {
+        errno = ENOMEM;
+        return false;
+    }
+    row_count = sweep(cells, scratch, width, height, cell, origin_x,
+                      origin_y, false, NULL, 0u);
+    column_count = sweep(cells, scratch, width, height, cell, origin_x,
+                         origin_y, true, NULL, 0u);
     column_major = column_count < row_count;
     total = column_major ? column_count : row_count;
-    if (needed != NULL) {
-        *needed = total;
+    *needed = total;
+    if (out != NULL && capacity != 0u) {
+        (void)sweep(cells, scratch, width, height, cell, origin_x, origin_y,
+                    column_major, out, capacity);
+        *written = total < capacity ? total : capacity;
     }
-    if (out == NULL || capacity == 0u) {
-        return 0u;
-    }
-    (void)sweep(cells, width, height, cell, origin_x, origin_y, column_major,
-                out, capacity);
-    return total < capacity ? total : capacity;
+    free(scratch);
+    return true;
 }
 
 size_t kmask_cover(
@@ -218,7 +223,8 @@ size_t kmask_cover(
     const int width = kmask_grid_width(mask);
     const int height = kmask_grid_height(mask);
     uint8_t *cells;
-    size_t written;
+    size_t written = 0u;
+    size_t count = 0u;
 
     if (needed != NULL) {
         *needed = 0u;
@@ -228,6 +234,7 @@ size_t kmask_cover(
     }
     cells = calloc((size_t)width * (size_t)height, 1u);
     if (cells == NULL) {
+        errno = ENOMEM;
         return 0u;
     }
     for (int cy = 0; cy < height; cy++) {
@@ -238,8 +245,11 @@ size_t kmask_cover(
                 row[cx] == region ? 1u : 0u;
         }
     }
-    written = cover_cells(cells, width, height, kmask_cell(mask), 0, 0, rects,
-                          capacity, needed);
+    if (cover_cells(cells, width, height, kmask_cell(mask), 0, 0, rects,
+                    capacity, &count, &written) &&
+        needed != NULL) {
+        *needed = count;
+    }
     free(cells);
     return written;
 }
@@ -263,6 +273,7 @@ bool kmask_decompose(
     int box_height;
     uint8_t *inverse;
     size_t count = 0u;
+    size_t written = 0u;
     bool ok;
 
     if (needed != NULL) {
@@ -298,6 +309,7 @@ bool kmask_decompose(
     box_height = max_cy - min_cy + 1;
     inverse = calloc((size_t)box_width * (size_t)box_height, 1u);
     if (inverse == NULL) {
+        errno = ENOMEM;
         return false;
     }
     for (int cy = 0; cy < box_height; cy++) {
@@ -308,8 +320,13 @@ bool kmask_decompose(
                 row[cx] == region ? (uint8_t)0u : (uint8_t)1u;
         }
     }
-    (void)cover_cells(inverse, box_width, box_height, cell, min_cx, min_cy,
-                      holes, capacity, &count);
+    if (!cover_cells(inverse, box_width, box_height, cell, min_cx, min_cy,
+                     holes, capacity, &count, &written)) {
+        /* Not knowing the holes is not the same as there being none:
+         * a caller trusting an empty list would fill every one of them. */
+        free(inverse);
+        return false;
+    }
     free(inverse);
     if (needed != NULL) {
         *needed = count;

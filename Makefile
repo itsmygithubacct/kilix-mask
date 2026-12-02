@@ -66,6 +66,11 @@ TESTS += $(BUILD_DIR)/test-shortcuts
 $(BUILD_DIR)/test-shortcuts: tests/test_shortcuts.c $(COMMAND)
 	$(CC) $(CPPFLAGS) $(CMD_CPPFLAGS) $(CFLAGS) $(LDFLAGS) -DTEST_SAVE_PATH='"$(BUILD_DIR)/shortcut-save.png"' $< src/kmask_ui.c src/kmask_marks.c $(CMD_VENDOR_OBJECTS) $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) $(LDLIBS) $(CMD_LDLIBS) -o $@
 
+TESTS += $(BUILD_DIR)/test-alloc
+$(BUILD_DIR)/test-alloc: tests/test_alloc.c $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT)
+	$(CC) $(CPPFLAGS) $(EDIT_CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ \
+		-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc $(LDLIBS) $(EDIT_LDLIBS) -o $@
+
 TESTS += $(BUILD_DIR)/test-marks-io
 $(BUILD_DIR)/test-marks-io: tests/test_marks_io.c src/kmask_marks.c $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT)
 	$(CC) $(CPPFLAGS) $(EDIT_CPPFLAGS) -Isrc $(CFLAGS) $(LDFLAGS) $^ -Wl,--wrap=fopen $(LDLIBS) -lm -o $@

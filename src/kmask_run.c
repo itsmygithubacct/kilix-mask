@@ -617,6 +617,9 @@ int kmask_run(kmaskedit *editor, kmask *mask, const char *path, int rect_cap,
         if (state.quitting) {
             break;
         }
+        if (kmaskedit_take_failure(editor)) {
+            say(&state, "Out of memory: that edit was undone.");
+        }
 
         refresh_rect_count(&state, false);
         {
