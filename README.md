@@ -123,8 +123,10 @@ motion mask is read as a bitmap and never becomes rectangles at all.
 ```c
 kmask_rect bounds, holes[256];
 size_t needed;
-kmask_decompose(mask, region, &bounds, holes, 256, &needed);
-kmask_apply(other, region, &bounds, holes, needed);   /* exact inverse */
+if (kmask_decompose(mask, region, &bounds, holes, 256, &needed)) {
+    kmask_apply(other, region, &bounds, holes, needed);
+}
+/* On insufficient capacity, allocate needed slots and retry before applying. */
 ```
 
 `kmask_cover()` gives rectangles covering a region directly. `kmask_decompose()`
