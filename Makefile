@@ -71,6 +71,15 @@ $(BUILD_DIR)/test-alloc: tests/test_alloc.c $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJEC
 	$(CC) $(CPPFLAGS) $(EDIT_CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ \
 		-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc $(LDLIBS) $(EDIT_LDLIBS) -o $@
 
+# The mask source is compiled in directly with signed overflow trapping,
+# so a size check that overflows before rejecting fails the test.
+TESTS += $(BUILD_DIR)/test-sizes
+$(BUILD_DIR)/test-sizes: tests/test_sizes.c src/kilix_mask.c src/kmask_checked.h \
+		include/kilix_mask.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -Isrc $(CFLAGS) $(LDFLAGS) \
+		-fsanitize=signed-integer-overflow -fsanitize-undefined-trap-on-error \
+		tests/test_sizes.c src/kilix_mask.c $(LDLIBS) -o $@
+
 TESTS += $(BUILD_DIR)/test-marks-io
 $(BUILD_DIR)/test-marks-io: tests/test_marks_io.c src/kmask_marks.c $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT)
 	$(CC) $(CPPFLAGS) $(EDIT_CPPFLAGS) -Isrc $(CFLAGS) $(LDFLAGS) $^ -Wl,--wrap=fopen $(LDLIBS) -lm -o $@
@@ -87,7 +96,8 @@ $(BUILD_DIR):
 $(BUILD_DIR)/vendor:
 	mkdir -p $(BUILD_DIR)/vendor
 
-$(BUILD_DIR)/%.o: src/%.c include/kilix_mask.h include/kilix_mask_rects.h | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: src/%.c include/kilix_mask.h include/kilix_mask_rects.h \
+		src/kmask_checked.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(STATIC_LIB): $(OBJECTS)
@@ -103,7 +113,7 @@ $(BUILD_DIR)/kilix_mask_edit.o: src/kilix_mask_edit.c include/kilix_mask_edit.h 
 		exit 1; }
 	$(CC) $(CPPFLAGS) $(EDIT_CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/kilix_mask_image.o: src/kilix_mask_image.c \
+$(BUILD_DIR)/kilix_mask_image.o: src/kilix_mask_image.c src/kmask_checked.h \
 		include/kilix_mask_image.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(EDIT_CPPFLAGS) $(CFLAGS) -c $< -o $@
 

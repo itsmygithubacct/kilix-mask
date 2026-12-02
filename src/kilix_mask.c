@@ -26,6 +26,8 @@
 #include <string.h>
 #include <zlib.h>
 
+#include "kmask_checked.h"
+
 #define TEXT_KEYWORD "kilix-mask"
 #define FORMAT_VERSION 2
 
@@ -56,7 +58,26 @@ struct kmask {
 
 static int divide_up(int value, int by)
 {
-    return (value + by - 1) / by;
+    return kmask_divide_up(value, by);
+}
+
+/* Geometry every part of the API can represent: each cell edge is an int
+ * source coordinate, and the cells, the per-pixel views and the saved
+ * scanlines all have sizes that fit their types. */
+static bool geometry_fits(int source_width, int source_height, int cell)
+{
+    const int grid_width = divide_up(source_width, cell);
+    const int grid_height = divide_up(source_height, cell);
+    size_t size;
+    size_t stride;
+
+    return grid_width <= INT_MAX / cell && grid_height <= INT_MAX / cell &&
+           kmask_mul_within((size_t)grid_width, (size_t)grid_height,
+                            SIZE_MAX, &size) &&
+           kmask_mul_within((size_t)source_width, (size_t)source_height,
+                            SIZE_MAX, &size) &&
+           kmask_scanline_bytes((size_t)grid_width, (size_t)grid_height, 8u,
+                                KMASK_ZLIB_LIMIT, &stride, &size);
 }
 
 bool kmask_create(kmask **out, int source_width, int source_height, int cell)
@@ -72,6 +93,9 @@ bool kmask_create(kmask **out, int source_width, int source_height, int cell)
         return false;
     }
     if (cell > source_width || cell > source_height) {
+        return false;
+    }
+    if (!geometry_fits(source_width, source_height, cell)) {
         return false;
     }
     mask = calloc(1u, sizeof(*mask));
@@ -989,8 +1013,9 @@ bool kmask_decode(kmask **out, const uint8_t *data, size_t size)
         goto done;
     }
 
-    /* One filter byte plus one index per pixel, per scanline. */
-    raw_length = (uLongf)((size_t)(grid_width + 1) * (size_t)grid_height);
+    /* One filter byte plus one index per pixel, per scanline; the mask
+     * was created from this geometry, so the product is known to fit. */
+    raw_length = (uLongf)(((size_t)grid_width + 1u) * (size_t)grid_height);
     raw = malloc((size_t)raw_length);
     if (raw == NULL) {
         goto done;
@@ -998,11 +1023,11 @@ bool kmask_decode(kmask **out, const uint8_t *data, size_t size)
     if (uncompress(raw, &raw_length, idat.data, (uLong)idat.used) != Z_OK) {
         goto done;
     }
-    if (raw_length != (uLongf)((size_t)(grid_width + 1) * (size_t)grid_height)) {
+    if (raw_length != (uLongf)(((size_t)grid_width + 1u) * (size_t)grid_height)) {
         goto done;
     }
     for (int y = 0; y < grid_height; y++) {
-        const uint8_t *row = raw + (size_t)y * (size_t)(grid_width + 1);
+        const uint8_t *row = raw + (size_t)y * ((size_t)grid_width + 1u);
 
         /* Only filter 0 is ever written here; anything else means the
          * file came from a general encoder and this reader would produce

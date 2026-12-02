@@ -20,6 +20,8 @@
 
 #include <zlib.h>
 
+#include "kmask_checked.h"
+
 #define PNG_MAX_DIMENSION 32768
 
 typedef struct png_header {
@@ -223,6 +225,7 @@ bool kmask_image_decode(sr_canvas *canvas, const uint8_t *data, size_t size)
     size_t idat_used = 0u;
     uint8_t *raw = NULL;
     uLongf raw_length;
+    size_t raw_size;
     size_t stride;
     size_t bits_per_pixel;
     size_t bpp;
@@ -306,17 +309,24 @@ bool kmask_image_decode(sr_canvas *canvas, const uint8_t *data, size_t size)
     }
 
     bits_per_pixel = (size_t)header.channels * (size_t)header.depth;
-    stride = ((size_t)header.width * bits_per_pixel + 7u) / 8u;
     bpp = bits_per_pixel >= 8u ? bits_per_pixel / 8u : 1u;
-
-    raw_length = (uLongf)((stride + 1u) * (size_t)header.height);
-    raw = malloc((size_t)raw_length);
+    /* Both the allocation and zlib's length have to hold the whole
+     * image; a product wrapped on a 32-bit build would allocate less
+     * than the rows below walk. */
+    if (!kmask_scanline_bytes((size_t)header.width, (size_t)header.height,
+                              bits_per_pixel, KMASK_ZLIB_LIMIT, &stride,
+                              &raw_size)) {
+        (void)fail("image too large");
+        goto done;
+    }
+    raw_length = (uLongf)raw_size;
+    raw = malloc(raw_size);
     if (raw == NULL) {
         (void)fail("out of memory");
         goto done;
     }
     if (uncompress(raw, &raw_length, idat, (uLong)idat_used) != Z_OK ||
-        raw_length != (uLongf)((stride + 1u) * (size_t)header.height)) {
+        raw_length != (uLongf)raw_size) {
         (void)fail("compressed data does not match the header");
         goto done;
     }
