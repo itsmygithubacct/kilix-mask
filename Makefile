@@ -66,6 +66,10 @@ TESTS += $(BUILD_DIR)/test-shortcuts
 $(BUILD_DIR)/test-shortcuts: tests/test_shortcuts.c $(COMMAND)
 	$(CC) $(CPPFLAGS) $(CMD_CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< src/kmask_ui.c src/kmask_marks.c $(CMD_VENDOR_OBJECTS) $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) $(LDLIBS) $(CMD_LDLIBS) -o $@
 
+TESTS += $(BUILD_DIR)/test-marks-io
+$(BUILD_DIR)/test-marks-io: tests/test_marks_io.c src/kmask_marks.c $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT)
+	$(CC) $(CPPFLAGS) $(EDIT_CPPFLAGS) -Isrc $(CFLAGS) $(LDFLAGS) $^ -Wl,--wrap=fopen $(LDLIBS) -lm -o $@
+
 BENCH := $(BUILD_DIR)/bench-rects
 
 .PHONY: all test benchmark sanitize install clean

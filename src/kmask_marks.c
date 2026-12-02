@@ -144,6 +144,12 @@ bool kmask_marks_load(
         }
         marks->items[marks->count++] = mark;
     }
+    if (ferror(file)) {
+        if (error != NULL) (void)snprintf(error, error_size, "%s: read failed after line %u", path, number);
+        (void)fclose(file);
+        (void)memset(marks, 0, sizeof(*marks));
+        return false;
+    }
     (void)fclose(file);
     return true;
 

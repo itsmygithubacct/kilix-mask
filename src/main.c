@@ -376,6 +376,10 @@ int main(int argc, char **argv)
     if (options.selftest) {
         return selftest();
     }
+    if (!options.render_path && !options.mask_path) {
+        (void)fprintf(stderr, "kilix-mask: interactive editing requires an output mask path\n");
+        return 2;
+    }
     if (options.marks_path != NULL) {
         char reason[KMASK_MARK_ERROR_MAX];
 
