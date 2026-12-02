@@ -181,11 +181,13 @@ const uint8_t *kmask_row(const kmask *mask, int cy)
 
 uint8_t kmask_get_at(const kmask *mask, int x, int y)
 {
-    /* The sign check has to happen before the division: truncation maps
-     * the coordinates just left of and above the image onto cell 0, so
+    /* The bounds check has to happen before the division: truncation
+     * maps the coordinates just left of and above the image onto cell 0,
+     * and a partial edge cell reaches past the right and bottom edges, so
      * without it a probe one pixel off the edge reads the edge cell as if
      * it were its own. */
-    if (mask == NULL || x < 0 || y < 0) {
+    if (mask == NULL || x < 0 || y < 0 || x >= mask->source_width ||
+        y >= mask->source_height) {
         return 0u;
     }
     return kmask_get(mask, x / mask->cell, y / mask->cell);
@@ -193,7 +195,8 @@ uint8_t kmask_get_at(const kmask *mask, int x, int y)
 
 void kmask_set_at(kmask *mask, int x, int y, uint8_t region)
 {
-    if (mask == NULL || x < 0 || y < 0) {
+    if (mask == NULL || x < 0 || y < 0 || x >= mask->source_width ||
+        y >= mask->source_height) {
         return;
     }
     kmask_set(mask, x / mask->cell, y / mask->cell, region);
@@ -486,7 +489,9 @@ bool kmask_expand(const kmask *mask, uint8_t *out, size_t size)
  */
 bool kmask_import(kmask *mask, const uint8_t *values, size_t size)
 {
-    uint16_t tally[KMASK_REGION_MAX + 1] = {0u};
+    /* As wide as the input can be long, so every pixel of a cell counts;
+     * narrower counters saturate and turn a clear majority into a tie. */
+    size_t tally[KMASK_REGION_MAX + 1] = {0u};
     uint8_t seen[KMASK_REGION_MAX];
 
     if (mask == NULL || values == NULL) {
@@ -516,7 +521,7 @@ bool kmask_import(kmask *mask, const uint8_t *values, size_t size)
                                ? x0 + mask->cell : mask->source_width;
             size_t seen_count = 0u;
             unsigned best = 0u;
-            uint16_t best_count = 0u;
+            size_t best_count = 0u;
 
             for (int y = y0; y < y1; y++) {
                 const uint8_t *source =
@@ -529,11 +534,7 @@ bool kmask_import(kmask *mask, const uint8_t *values, size_t size)
                         if (tally[value] == 0u) {
                             seen[seen_count++] = value;
                         }
-                        /* Saturating, so a cell larger than 65535 pixels
-                         * cannot wrap a count back down past a rival. */
-                        if (tally[value] < UINT16_MAX) {
-                            tally[value]++;
-                        }
+                        tally[value]++;
                     }
                 }
             }

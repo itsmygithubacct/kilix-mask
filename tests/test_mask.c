@@ -674,6 +674,44 @@ test_import_reconciles_a_cell(void)
     return true;
 }
 
+/* A partial edge cell covers only the source pixels inside the image.
+ * Coordinates past the edge are off the image, not in that cell, and a
+ * large cell is decided by every pixel it covers. */
+static bool
+test_partial_cells_cover_source_pixels(void)
+{
+    kmask *mask = NULL;
+    uint8_t *source;
+
+    CHECK(kmask_create(&mask, 5, 5, 2));
+    CHECK(kmask_grid_width(mask) == 3 && kmask_grid_height(mask) == 3);
+    kmask_set_at(mask, 5, 0, 9u);
+    kmask_set_at(mask, 0, 5, 9u);
+    kmask_set_at(mask, 5, 5, 9u);
+    CHECK(kmask_get_at(mask, 4, 0) == 0u);
+    CHECK(kmask_get_at(mask, 0, 4) == 0u);
+    CHECK(kmask_get_at(mask, 4, 4) == 0u);
+    kmask_set_at(mask, 4, 4, 3u);
+    CHECK(kmask_get_at(mask, 4, 4) == 3u);
+    CHECK(kmask_get_at(mask, 5, 4) == 0u);
+    CHECK(kmask_get_at(mask, 4, 5) == 0u);
+    CHECK(kmask_get_at(mask, 5, 5) == 0u);
+    kmask_free(mask);
+
+    /* One 400x400 cell, 70000 pixels of region 1 and 90000 of region 2:
+     * past 65535 of each, region 2 still has the clear majority. */
+    CHECK(kmask_create(&mask, 400, 400, 400));
+    source = malloc(400u * 400u);
+    CHECK(source != NULL);
+    (void)memset(source, 1, 70000u);
+    (void)memset(source + 70000u, 2, 90000u);
+    CHECK(kmask_import(mask, source, 400u * 400u));
+    CHECK(kmask_get(mask, 0, 0) == 2u);
+    free(source);
+    kmask_free(mask);
+    return true;
+}
+
 /*
  * The reconciliation rule, restated pixel by pixel: count what falls in a
  * cell, the commonest non-zero value wins, ties keep the lowest id.  The
@@ -775,6 +813,8 @@ main(void)
         {"expansion polarity", test_expansion_polarity},
         {"import round trips", test_import_round_trips},
         {"import reconciles a cell", test_import_reconciles_a_cell},
+        {"partial cells cover source pixels",
+         test_partial_cells_cover_source_pixels},
         {"import matches a naive count", test_import_matches_a_naive_count},
         {"round trip preserves everything",
          test_round_trip_preserves_everything},
