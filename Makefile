@@ -107,7 +107,7 @@ vpath %.c $(sort $(dir $(CMD_VENDOR_SOURCES)))
 $(BUILD_DIR)/vendor/%.o: %.c | $(BUILD_DIR)/vendor
 	$(CC) $(CPPFLAGS) $(CMD_CPPFLAGS) $(VENDOR_CFLAGS) -c $< -o $@
 
-$(COMMAND): $(CMD_SOURCES) $(CMD_VENDOR_OBJECTS) $(EDIT_LIB) $(STATIC_LIB) \
+$(COMMAND): $(wildcard src/*.h) $(CMD_SOURCES) $(CMD_VENDOR_OBJECTS) $(EDIT_LIB) $(STATIC_LIB) \
 		$(SR_OBJECT) | $(BUILD_DIR)
 	@test -f $(KTS)/src/kitty_terminal_session.c || { \
 		printf 'submodules missing; run: git submodule update --init --recursive\n' >&2; \
@@ -176,7 +176,8 @@ install: all
 	$(INSTALL) -m 644 $(STATIC_LIB) $(EDIT_LIB) $(DESTDIR)$(PREFIX)/lib/
 	$(INSTALL) -m 755 $(SHARED_LIB) $(DESTDIR)$(PREFIX)/lib/
 	$(INSTALL) -d $(DESTDIR)$(PREFIX)/bin
-	$(INSTALL) -m 755 $(COMMAND) $(DESTDIR)$(PREFIX)/bin/
+	@set -eu; target="$(DESTDIR)$(PREFIX)/bin/kilix-mask"; tmp=$$(mktemp "$$target.XXXXXX"); \
+		trap 'rm -f "$$tmp"' EXIT; $(INSTALL) -m 755 $(COMMAND) "$$tmp"; mv -f "$$tmp" "$$target"
 
 clean:
 	rm -rf $(BUILD_DIR)
