@@ -8,7 +8,8 @@ CC ?= cc
 AR ?= ar
 INSTALL ?= install
 
-CPPFLAGS += -D_POSIX_C_SOURCE=200809L -Iinclude
+# Required by the sources, so kept when a caller passes its own CPPFLAGS.
+override CPPFLAGS += -D_POSIX_C_SOURCE=200809L -Iinclude
 WARNINGS := \
 	-Wall -Wextra -Wpedantic -Wconversion -Wshadow \
 	-Wstrict-prototypes -Wmissing-prototypes -Wformat=2
