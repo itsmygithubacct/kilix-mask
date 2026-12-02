@@ -228,8 +228,8 @@ test_round_trip_preserves_everything(void)
     kmask_fill_rect(mask, 500, 200, 700, 500, 2u);
     kmask_set_at(mask, 900, 600, 15u);
     CHECK(kmask_region_set_name(mask, 1u, "walkable"));
-    CHECK(kmask_region_set_name(mask, 2u, "water"));
-    CHECK(kmask_region_set_attr(mask, 2u, "cost", "3"));
+    CHECK(kmask_region_set_name(mask, 2u, "deep water"));
+    CHECK(kmask_region_set_attr(mask, 2u, "color", "light blue"));
     CHECK(kmask_region_set_attr(mask, 15u, "baseline", "412"));
     kmask_region_set_color(mask, 1u, 0x20c020u);
 
@@ -254,13 +254,23 @@ test_round_trip_preserves_everything(void)
     /* Metadata rides in the same file, so it cannot arrive without the
      * bitmap it describes. */
     CHECK(strcmp(kmask_region_name(back, 1u), "walkable") == 0);
-    CHECK(strcmp(kmask_region_name(back, 2u), "water") == 0);
-    CHECK(strcmp(kmask_region_attr(back, 2u, "cost"), "3") == 0);
+    CHECK(strcmp(kmask_region_name(back, 2u), "deep water") == 0);
+    CHECK(strcmp(kmask_region_attr(back, 2u, "color"), "light blue") == 0);
     CHECK(strcmp(kmask_region_attr(back, 15u, "baseline"), "412") == 0);
     CHECK(kmask_region_color(back, 1u) == 0x20c020u);
 
     kmask_free(back);
     kmask_free(mask);
+    CHECK(kmask_load(&back, "tests/legacy-mask.png"));
+    CHECK(kmask_get(back, 4, 4) == 2);
+    kmask_free(back);
+    for (size_t i = 0; i + 10 < size; i++) {
+        if (memcmp(encoded + i, "deep water", 10) == 0) {
+            encoded[i] = 'k';
+            break;
+        }
+    }
+    CHECK(!kmask_decode(&back, encoded, size));
     free(encoded);
     return true;
 }

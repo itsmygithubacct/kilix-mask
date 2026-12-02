@@ -23,7 +23,7 @@
 #include <zlib.h>
 
 #define TEXT_KEYWORD "kilix-mask"
-#define FORMAT_VERSION 1
+#define FORMAT_VERSION 2
 
 typedef struct kmask_attr {
     char key[KMASK_KEY_MAX];
@@ -656,32 +656,24 @@ static bool build_text(const kmask *mask, buffer *text)
         if (entry->name[0] == '\0' && !entry->color_set && !has_attrs) {
             continue;
         }
-        printed = snprintf(line, sizeof(line), "region %d", region);
-        if (printed < 0) {
-            return false;
-        }
-        buffer_put(text, line, (size_t)printed);
-        if (entry->name[0] != '\0') {
-            printed = snprintf(line, sizeof(line), " name=%s", entry->name);
-            if (printed < 0) { return false; }
+        if (entry->name[0]) {
+            printed = snprintf(line, sizeof(line), "label %d\t%s\n", region, entry->name);
+            if (printed < 0) return false;
             buffer_put(text, line, (size_t)printed);
         }
         if (entry->color_set) {
-            printed = snprintf(line, sizeof(line), " color=%06x",
-                               entry->color & 0xffffffu);
-            if (printed < 0) { return false; }
+            printed = snprintf(line, sizeof(line), "region %d color=%06x\n",
+                               region, entry->color & 0xffffffu);
+            if (printed < 0) return false;
             buffer_put(text, line, (size_t)printed);
         }
-        for (size_t i = 0u; i < KMASK_ATTRS_MAX; i++) {
-            if (!entry->attrs[i].used) {
-                continue;
-            }
-            printed = snprintf(line, sizeof(line), " %s=%s",
+        for (size_t i = 0; i < KMASK_ATTRS_MAX; i++) {
+            if (!entry->attrs[i].used) continue;
+            printed = snprintf(line, sizeof(line), "attr %d\t%s\t%s\n", region,
                                entry->attrs[i].key, entry->attrs[i].value);
-            if (printed < 0) { return false; }
+            if (printed < 0) return false;
             buffer_put(text, line, (size_t)printed);
         }
-        buffer_put(text, "\n", 1u);
     }
     return !text->failed;
 }
@@ -822,7 +814,7 @@ static bool parse_text(kmask **mask, const char *body, size_t length,
         }
         (void)sscanf(line, "cell %d", &cell);
     }
-    if (version != FORMAT_VERSION || source_width <= 0 || source_height <= 0 ||
+    if ((version != 1 && version != FORMAT_VERSION) || source_width <= 0 || source_height <= 0 ||
         cell <= 0) {
         goto done;
     }
@@ -845,6 +837,20 @@ static bool parse_text(kmask **mask, const char *body, size_t length,
         int consumed = 0;
         char *cursor;
 
+        if (version == 2 && (sscanf(line, "label %d%n", &region, &consumed) == 1 ||
+                             sscanf(line, "attr %d%n", &region, &consumed) == 1)) {
+            if (region < 1 || region > KMASK_REGION_MAX || line[consumed] != '\t') goto done;
+            cursor = line + consumed + 1;
+            if (line[0] == 'l') {
+                if (!kmask_region_set_name(*mask, (uint8_t)region, cursor)) goto done;
+            } else {
+                char *value = strchr(cursor, '\t');
+                if (!value) goto done;
+                *value++ = '\0';
+                if (!kmask_region_set_attr(*mask, (uint8_t)region, cursor, value)) goto done;
+            }
+            continue;
+        }
         if (sscanf(line, "region %d%n", &region, &consumed) != 1) {
             continue;
         }
@@ -958,6 +964,8 @@ bool kmask_decode(kmask **out, const uint8_t *data, size_t size)
             if (length > keyword + 1u &&
                 memcmp(payload, TEXT_KEYWORD, keyword) == 0 &&
                 payload[keyword] == '\0') {
+                uLong crc = crc32(0, (const Bytef *)type, 4);
+                if (crc32(crc, payload, length) != read_u32(payload + length)) goto done;
                 if (mask != NULL) {
                     goto done;   /* two metadata blocks: ambiguous */
                 }
