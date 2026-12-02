@@ -207,6 +207,9 @@ void kmaskedit_fill_all(kmaskedit *editor, uint8_t region);
 
 bool kmaskedit_undo(kmaskedit *editor);
 bool kmaskedit_redo(kmaskedit *editor);
+/* Set or clear a baseline as one undoable edit. */
+bool kmaskedit_set_baseline(kmaskedit *editor, uint8_t region, const char *value);
+
 bool kmaskedit_can_undo(const kmaskedit *editor);
 bool kmaskedit_can_redo(const kmaskedit *editor);
 

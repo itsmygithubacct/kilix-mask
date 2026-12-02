@@ -64,7 +64,7 @@ TESTS := $(BUILD_DIR)/test-mask $(BUILD_DIR)/test-rects \
 
 TESTS += $(BUILD_DIR)/test-shortcuts
 $(BUILD_DIR)/test-shortcuts: tests/test_shortcuts.c $(COMMAND)
-	$(CC) $(CPPFLAGS) $(CMD_CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< src/kmask_ui.c src/kmask_marks.c $(CMD_VENDOR_OBJECTS) $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) $(LDLIBS) $(CMD_LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(CMD_CPPFLAGS) $(CFLAGS) $(LDFLAGS) -DTEST_SAVE_PATH='"$(BUILD_DIR)/shortcut-save.png"' $< src/kmask_ui.c src/kmask_marks.c $(CMD_VENDOR_OBJECTS) $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT) $(LDLIBS) $(CMD_LDLIBS) -o $@
 
 TESTS += $(BUILD_DIR)/test-marks-io
 $(BUILD_DIR)/test-marks-io: tests/test_marks_io.c src/kmask_marks.c $(EDIT_LIB) $(STATIC_LIB) $(SR_OBJECT)

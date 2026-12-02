@@ -20,6 +20,7 @@
 #include "kilix_mask_edit.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,6 +49,9 @@ typedef struct undo_cell {
 } undo_cell;
 
 typedef struct undo_op {
+    uint8_t baseline_region;
+    char before_baseline[KMASK_VALUE_MAX];
+    char after_baseline[KMASK_VALUE_MAX];
     undo_cell *cells;
     size_t count;
     size_t capacity;
@@ -289,7 +293,7 @@ static void undo_begin(kmaskedit *editor)
 static void undo_end(kmaskedit *editor)
 {
     editor->recording = false;
-    if (editor->pending.count == 0u) {
+    if (editor->pending.count == 0u && !editor->pending.baseline_region) {
         return;
     }
     undo_discard_redo(editor);
@@ -297,6 +301,7 @@ static void undo_end(kmaskedit *editor)
      * one is grown by the next stroke. */
     editor->ops[editor->op_count] = editor->pending;
     editor->undo_bytes += undo_op_bytes(&editor->pending);
+    editor->pending.baseline_region = 0;
     editor->pending.cells = NULL;
     editor->pending.count = 0u;
     editor->pending.capacity = 0u;
@@ -1148,6 +1153,38 @@ void kmaskedit_fill_all(kmaskedit *editor, uint8_t region)
     fill_every_cell(editor, region, false, 0u);
 }
 
+/* A baseline lives in the mask's region attributes rather than in cells,
+ * but it is recorded in the same history so undo, redo and the saved
+ * marker all see it.  Absent is stored as "", which no attribute value
+ * can be. */
+bool kmaskedit_set_baseline(kmaskedit *editor, uint8_t region,
+                            const char *value)
+{
+    const char *old;
+
+    if (editor == NULL || region == 0u) {
+        return false;
+    }
+    kmaskedit_cancel(editor);
+    old = kmask_region_attr(editor->mask, region, "baseline");
+    if ((old == NULL && value == NULL) ||
+        (old != NULL && value != NULL && strcmp(old, value) == 0)) {
+        return true;
+    }
+    (void)snprintf(editor->pending.before_baseline, KMASK_VALUE_MAX, "%s",
+                   old != NULL ? old : "");
+    if (!kmask_region_set_attr(editor->mask, region, "baseline", value)) {
+        return false;
+    }
+    (void)snprintf(editor->pending.after_baseline, KMASK_VALUE_MAX, "%s",
+                   value != NULL ? value : "");
+    undo_begin(editor);
+    editor->pending.baseline_region = region;
+    undo_end(editor);
+    kmaskedit_damage_all(editor);
+    return true;
+}
+
 bool kmaskedit_can_undo(const kmaskedit *editor)
 {
     return editor != NULL && editor->op_cursor > 0u;
@@ -1168,6 +1205,10 @@ bool kmaskedit_undo(kmaskedit *editor)
     kmaskedit_cancel(editor);
     editor->op_cursor--;
     op = &editor->ops[editor->op_cursor];
+    if (op->baseline_region) {
+        kmask_region_set_attr(editor->mask, op->baseline_region, "baseline",
+                              *op->before_baseline ? op->before_baseline : NULL);
+    }
     for (size_t i = op->count; i > 0u; i--) {
         const undo_cell *entry = &op->cells[i - 1u];
 
@@ -1189,6 +1230,10 @@ bool kmaskedit_redo(kmaskedit *editor)
     }
     kmaskedit_cancel(editor);
     op = &editor->ops[editor->op_cursor];
+    if (op->baseline_region) {
+        kmask_region_set_attr(editor->mask, op->baseline_region, "baseline",
+                              *op->after_baseline ? op->after_baseline : NULL);
+    }
     for (size_t i = 0u; i < op->count; i++) {
         const undo_cell *entry = &op->cells[i];
 
@@ -1210,7 +1255,9 @@ bool kmaskedit_modified(const kmaskedit *editor)
     if (!editor->saved_known) {
         return true;
     }
-    return editor->op_cursor != editor->saved_cursor;
+    /* A stroke in progress has already changed cells. */
+    return editor->pending.count != 0u ||
+           editor->op_cursor != editor->saved_cursor;
 }
 
 void kmaskedit_mark_saved(kmaskedit *editor)

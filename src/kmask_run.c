@@ -165,6 +165,10 @@ static void save(app *state)
         say(state, "no path to save to; pass one on the command line");
         return;
     }
+    /* Finish a held stroke first, so the saved point in the history
+     * covers exactly the cells written to disk. */
+    if (kmaskedit_stroking(state->editor))
+        kmaskedit_release(state->editor, -1, -1);
     if (!kmask_save(state->mask, state->path)) {
         say(state, "save failed");
         return;
@@ -209,6 +213,8 @@ static bool handle_key(app *state, const kittykb_event *event, int view_w,
         break;
     }
     case 'q':
+        /* A held key must not confirm the discard; only a fresh press. */
+        if (event->action == KITTYKB_ACTION_REPEAT) return true;
         if (kmaskedit_modified(editor) && !state->confirm_quit) {
             state->confirm_quit = true;
             say(state, "Unsaved changes: choose Close again to discard, or Save to keep.");
@@ -277,7 +283,7 @@ static bool handle_key(app *state, const kittykb_event *event, int view_w,
             break;
         }
         if (key == 'x') {
-            (void)kmask_region_set_attr(mask, region, "baseline", NULL);
+            (void)kmaskedit_set_baseline(editor, region, NULL);
             say(state, "baseline cleared");
         } else {
             if (!kmaskedit_hover_cell(editor, NULL, &cy)) {
@@ -286,7 +292,7 @@ static bool handle_key(app *state, const kittykb_event *event, int view_w,
             }
             (void)snprintf(text, sizeof(text), "%d",
                            cy * kmask_cell(mask));
-            if (!kmask_region_set_attr(mask, region, "baseline", text)) {
+            if (!kmaskedit_set_baseline(editor, region, text)) {
                 say(state, "this region has no room for another attribute");
                 break;
             }
