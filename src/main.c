@@ -16,6 +16,8 @@
 #include "kilix_mask_image.h"
 #include "kilix_mask_rects.h"
 
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,6 +91,16 @@ static bool parse_size(const char *text, int *width, int *height)
     return true;
 }
 
+static bool parse_number(const char *text, int minimum, int *out)
+{
+    char *end;
+    errno = 0;
+    long value = strtol(text, &end, 10);
+    if (errno || end == text || *end || value < minimum || value > INT_MAX) return false;
+    *out = (int)value;
+    return true;
+}
+
 static bool parse_arguments(int argc, char **argv, arguments *out)
 {
     (void)memset(out, 0, sizeof(*out));
@@ -107,17 +119,15 @@ static bool parse_arguments(int argc, char **argv, arguments *out)
         } else if (strcmp(argument, "--render") == 0 && has_value) {
             out->render_path = argv[++i];
         } else if (strcmp(argument, "--cell") == 0 && has_value) {
-            out->cell = atoi(argv[++i]);
-            if (out->cell < 1) {
+            if (!parse_number(argv[++i], 1, &out->cell)) {
                 (void)fprintf(stderr, "kilix-mask: --cell must be at least 1\n");
                 return false;
             }
         } else if (strcmp(argument, "--marks") == 0 && has_value) {
             out->marks_path = argv[++i];
         } else if (strcmp(argument, "--cap") == 0 && has_value) {
-            out->rect_cap = atoi(argv[++i]);
-            if (out->rect_cap < 0) {
-                (void)fprintf(stderr, "kilix-mask: --cap cannot be negative\n");
+            if (!parse_number(argv[++i], 0, &out->rect_cap)) {
+                (void)fprintf(stderr, "kilix-mask: --cap requires a nonnegative integer\n");
                 return false;
             }
         } else if (strcmp(argument, "--size") == 0 && has_value) {
@@ -193,7 +203,7 @@ static int render(const arguments *options, kmaskedit *editor, kmask *mask,
 {
     sr_canvas frame;
     int width = options->width > 0 ? options->width : DEFAULT_RENDER_W;
-    int height = options->height > 0 ? options->height : DEFAULT_RENDER_H;
+    int height = options->height > 0 ? options->height + KMASK_UI_STATUS_HEIGHT : DEFAULT_RENDER_H;
 
     if (!sr_canvas_init(&frame, width, height)) {
         return 1;

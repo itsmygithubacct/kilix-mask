@@ -156,6 +156,7 @@ benchmark: $(BENCH)
 # that slows down by orders of magnitude does not fail anything at run
 # time, it just quietly stops the rectangle count refreshing.
 test: $(TESTS) $(COMMAND) $(BENCH)
+	sh tests/test_cli.sh $(COMMAND)
 	@set -e; for binary in $(TESTS); do \
 		printf '\n== %s ==\n' "$$binary"; \
 		"$$binary"; \
