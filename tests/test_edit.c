@@ -922,6 +922,63 @@ test_settings_and_rejections(void)
     return true;
 }
 
+/* The pointer stays put while the view moves under it, by keyboard pan,
+ * zoom or a resize; the hover cell has to follow the picture, or a
+ * baseline set from it lands on whatever row was there before. */
+static bool
+test_hover_follows_the_view(void)
+{
+    kmask *mask = NULL;
+    kmaskedit *editor = NULL;
+    kmaskedit_rect rects[KMASKEDIT_DAMAGE_MAX_RECTS];
+    int cx = 0;
+    int cy = 0;
+    int sx = 0;
+    int sy = 0;
+
+    CHECK(kmask_create(&mask, SOURCE_W, SOURCE_H, 1));
+    CHECK(kmaskedit_create(&editor, mask, NULL));
+    CHECK(kmaskedit_set_view(editor, VIEW_W, VIEW_H));
+    kmaskedit_zoom(editor, 3, VIEW_W / 2, VIEW_H / 2);
+    kmaskedit_hover(editor, VIEW_W / 2, VIEW_H / 2);
+    CHECK(kmaskedit_hover_cell(editor, &cx, &cy));
+    kmaskedit_pan(editor, 0, 64);
+    CHECK(kmaskedit_to_source(editor, VIEW_W / 2, VIEW_H / 2, &sx, &sy));
+    CHECK(kmaskedit_hover_cell(editor, &cx, &cy));
+    CHECK(cx == sx && cy == sy);
+    kmaskedit_zoom(editor, -1, 0, 0);
+    CHECK(kmaskedit_to_source(editor, VIEW_W / 2, VIEW_H / 2, &sx, &sy));
+    CHECK(kmaskedit_hover_cell(editor, &cx, &cy));
+    CHECK(cx == sx && cy == sy);
+
+    /* A view change that leaves the pointer off the picture drops it. */
+    kmaskedit_fit(editor);
+    kmaskedit_hover(editor, 0, 0);
+    CHECK(!kmaskedit_hover_cell(editor, NULL, NULL));
+    kmaskedit_zoom(editor, 3, 0, 0);
+    CHECK(kmaskedit_hover_cell(editor, &cx, &cy));
+    CHECK(cx == 0 && cy == 0);
+    kmaskedit_hover(editor, -1, -1);
+    kmaskedit_pan(editor, -8, -8);
+    CHECK(!kmaskedit_hover_cell(editor, NULL, NULL));
+
+    /* The selected region's baseline is drawn over the view, so changing
+     * the selection has to repaint it. */
+    (void)kmaskedit_take_damage(editor, rects, KMASKEDIT_DAMAGE_MAX_RECTS);
+    kmaskedit_set_region(editor, kmaskedit_get_region(editor));
+    CHECK(kmaskedit_take_damage(editor, rects,
+                                KMASKEDIT_DAMAGE_MAX_RECTS) == 0u);
+    kmaskedit_set_region(editor, 2);
+    CHECK(kmaskedit_take_damage(editor, rects,
+                                KMASKEDIT_DAMAGE_MAX_RECTS) == 1u);
+    CHECK(rects[0].x0 == 0 && rects[0].y0 == 0 &&
+          rects[0].x1 == VIEW_W && rects[0].y1 == VIEW_H);
+
+    kmaskedit_free(editor);
+    kmask_free(mask);
+    return true;
+}
+
 typedef bool (*test_function)(void);
 
 typedef struct test_case {
@@ -946,7 +1003,8 @@ main(void)
         {"a fast drag paints a line", test_a_fast_drag_paints_a_line},
         {"a stroke decides paint or erase once", test_a_stroke_decides_once},
         {"the wand follows the image", test_wand_follows_the_image},
-        {"settings and rejections", test_settings_and_rejections}
+        {"settings and rejections", test_settings_and_rejections},
+        {"the hover follows the view", test_hover_follows_the_view}
     };
     size_t passed = 0u;
 

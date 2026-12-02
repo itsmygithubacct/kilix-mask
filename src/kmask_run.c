@@ -437,6 +437,65 @@ static void handle_mouse(app *state, const kittyin_mouse_event *mouse,
     }
 }
 
+/* Pack only the damaged rows.  The packed buffer keeps the frame's full
+ * layout, so a row slice can be converted in place and the patch
+ * rectangles index into it unchanged; rows outside every patch are never
+ * read.  Row spans are merged only where they overlap or touch: a cursor
+ * near the top and the status strip at the bottom are converted apart
+ * rather than as one band covering almost the whole frame.  Reports the
+ * number of rows converted through *rows when given. */
+static bool pack_damage_rows(const sr_canvas *frame, uint8_t *rgba,
+                             const kmaskedit_rect *rects, size_t count,
+                             size_t *rows)
+{
+    const int width = frame->w;
+    const int height = frame->h;
+    int starts[EDIT_DAMAGE_MAX + 1];
+    int ends[EDIT_DAMAGE_MAX + 1];
+    size_t spans = 0u;
+
+    if (rows != NULL) {
+        *rows = 0u;
+    }
+    /* Insertion sort by first row; there are at most a handful. */
+    for (size_t i = 0u; i < count && spans < (size_t)EDIT_DAMAGE_MAX + 1u; i++) {
+        const int y0 = rects[i].y0 < 0 ? 0 : rects[i].y0;
+        const int y1 = rects[i].y1 > height ? height : rects[i].y1;
+        size_t at = spans;
+
+        if (y1 <= y0) {
+            continue;
+        }
+        while (at > 0u && starts[at - 1u] > y0) {
+            starts[at] = starts[at - 1u];
+            ends[at] = ends[at - 1u];
+            at--;
+        }
+        starts[at] = y0;
+        ends[at] = y1;
+        spans++;
+    }
+    for (size_t i = 0u; i < spans;) {
+        const int y0 = starts[i];
+        int y1 = ends[i];
+        sr_canvas span;
+
+        for (i++; i < spans && starts[i] <= y1; i++) {
+            if (ends[i] > y1) { y1 = ends[i]; }
+        }
+        sr_canvas_wrap(&span, frame->px + (size_t)y0 * (size_t)width, width,
+                       y1 - y0);
+        if (!sr_pack_rgba(&span, rgba + (size_t)y0 * (size_t)width * 4u,
+                          (size_t)width * (size_t)(y1 - y0) * 4u)) {
+            return false;
+        }
+        if (rows != NULL) {
+            *rows += (size_t)(y1 - y0);
+        }
+    }
+    return true;
+}
+
 int kmask_run(kmaskedit *editor, kmask *mask, const char *path, int rect_cap,
               const kmask_marks *marks)
 {
@@ -628,37 +687,9 @@ int kmask_run(kmaskedit *editor, kmask *mask, const char *path, int rect_cap,
                 count++;
                 state.chrome_dirty = false;
             }
-            /* Pack only the damaged rows.  The packed buffer keeps the
-             * frame's full layout, so a row slice can be converted in
-             * place and the patch rectangles index into it unchanged;
-             * rows outside every patch are never read. */
-            {
-                int pack_y0 = height;
-                int pack_y1 = 0;
-
-                for (size_t i = 0u; i < count; i++) {
-                    const int y0 = rects[i].y0 < 0 ? 0 : rects[i].y0;
-                    const int y1 = rects[i].y1 > height ? height
-                                                        : rects[i].y1;
-
-                    if (y0 < pack_y0) { pack_y0 = y0; }
-                    if (y1 > pack_y1) { pack_y1 = y1; }
-                }
-                if (pack_y1 > pack_y0) {
-                    sr_canvas span;
-
-                    sr_canvas_wrap(&span,
-                                   frame.px + (size_t)pack_y0 * (size_t)width,
-                                   width, pack_y1 - pack_y0);
-                    if (!sr_pack_rgba(&span,
-                                      rgba + (size_t)pack_y0 *
-                                                 (size_t)width * 4u,
-                                      (size_t)width *
-                                          (size_t)(pack_y1 - pack_y0) * 4u)) {
-                        status = 1;
-                        break;
-                    }
-                }
+            if (!pack_damage_rows(&frame, rgba, rects, count, NULL)) {
+                status = 1;
+                break;
             }
             /* Copied field by field rather than cast.  The two structs
              * hold the same four ints in the same order, but relying on

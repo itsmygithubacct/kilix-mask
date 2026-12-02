@@ -90,6 +90,11 @@ struct kmaskedit {
     bool hover_valid;
     int hover_cx;
     int hover_cy;
+    /* Where the pointer last was in the view, so a pan, zoom or resize
+     * that moves the picture under a still pointer can re-map it. */
+    bool pointer_valid;
+    int pointer_x;
+    int pointer_y;
 
     bool stroking;
     uint8_t stroke_value;
@@ -426,6 +431,25 @@ static void stamp_line(kmaskedit *editor, int cx0, int cy0, int cx1, int cy1,
 
 /* ------------------------------- lifetime ------------------------------- */
 
+static bool view_to_source(const kmaskedit *editor, int view_x,
+                           int view_y, int *x, int *y);
+
+/* Put the hover cell back under the pointer after the view moved.  The
+ * whole view is already damaged, so nothing needs repainting here. */
+static void rehover(kmaskedit *editor)
+{
+    int source_x;
+    int source_y;
+
+    editor->hover_valid = editor->pointer_valid &&
+        view_to_source(editor, editor->pointer_x, editor->pointer_y,
+                       &source_x, &source_y);
+    if (editor->hover_valid) {
+        editor->hover_cx = source_x / editor->cell;
+        editor->hover_cy = source_y / editor->cell;
+    }
+}
+
 static void rebuild_tables(kmaskedit *editor)
 {
     if (!editor->view_set) {
@@ -443,6 +467,7 @@ static void rebuild_tables(kmaskedit *editor)
             (int)floorf(((float)vy - editor->origin_y) / editor->scale);
     }
     kmaskedit_damage_all(editor);
+    rehover(editor);
 }
 
 /* Keep the image where it can be seen: centred when it is smaller than the
@@ -639,6 +664,12 @@ void kmaskedit_pan(kmaskedit *editor, int dx, int dy)
 bool kmaskedit_to_source(
     const kmaskedit *editor, int view_x, int view_y, int *x, int *y)
 {
+    return view_to_source(editor, view_x, view_y, x, y);
+}
+
+static bool view_to_source(const kmaskedit *editor, int view_x,
+                           int view_y, int *x, int *y)
+{
     int source_x;
     int source_y;
 
@@ -698,8 +729,11 @@ kmaskedit_tool kmaskedit_get_tool(const kmaskedit *editor)
 
 void kmaskedit_set_region(kmaskedit *editor, uint8_t region)
 {
-    if (editor != NULL) {
+    if (editor != NULL && editor->region != region) {
         editor->region = region;
+        /* The selected region's baseline is highlighted over the view,
+         * so both the old and the new one need repainting. */
+        kmaskedit_damage_all(editor);
     }
 }
 
@@ -794,6 +828,11 @@ void kmaskedit_hover(kmaskedit *editor, int view_x, int view_y)
     if (editor == NULL || !editor->view_set) {
         return;
     }
+    editor->pointer_valid = view_x >= 0 && view_y >= 0 &&
+                            view_x < editor->view_width &&
+                            view_y < editor->view_height;
+    editor->pointer_x = view_x;
+    editor->pointer_y = view_y;
     if (!kmaskedit_to_source(editor, view_x, view_y, &source_x, &source_y)) {
         if (editor->hover_valid) {
             damage_cursor(editor, editor->hover_cx, editor->hover_cy);
