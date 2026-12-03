@@ -1,15 +1,18 @@
 from collections import Counter
 import errno
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 from threading import Event, Thread
 
-header_check = subprocess.run(["make", "-q", "-W", "src/kmask_ui.h", "build/kilix-mask"])
+build = os.environ.get("BUILD_DIR", "build")
+header_check = subprocess.run(["make", "-q", f"BUILD_DIR={build}", "-W", "src/kmask_ui.h",
+                               f"{build}/kilix-mask"])
 assert header_check.returncode == 1, "UI header change did not invalidate the editor"
 with tempfile.TemporaryDirectory(dir=".") as tmp:
     root = Path(tmp).resolve()
-    cmd = ["make", "-s", "install", f"DESTDIR={root}"]
+    cmd = ["make", "-s", "install", f"BUILD_DIR={build}", f"DESTDIR={root}"]
     exe = root / "usr/local/bin/kilix-mask"
     subprocess.run(cmd, check=True)
     done = Event()

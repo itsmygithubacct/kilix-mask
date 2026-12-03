@@ -179,8 +179,11 @@ benchmark: $(BENCH)
 # the suites because its floor is a functional contract: a decomposition
 # that slows down by orders of magnitude does not fail anything at run
 # time, it just quietly stops the rectangle count refreshing.
-test: $(TESTS) $(COMMAND) $(BENCH)
+test: $(TESTS) $(COMMAND) $(BENCH) $(SHARED_LIB)
 	sh tests/test_cli.sh $(COMMAND)
+	BUILD_DIR="$(BUILD_DIR)" python3 -B tests/test_save.py
+	BUILD_DIR="$(BUILD_DIR)" python3 -B tests/test_install.py
+	python3 -B tests/test_example.py
 	@set -e; for binary in $(TESTS); do \
 		printf '\n== %s ==\n' "$$binary"; \
 		"$$binary"; \
