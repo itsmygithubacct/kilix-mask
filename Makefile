@@ -184,6 +184,7 @@ test: $(TESTS) $(COMMAND) $(BENCH) $(SHARED_LIB)
 	BUILD_DIR="$(BUILD_DIR)" python3 -B tests/test_save.py
 	BUILD_DIR="$(BUILD_DIR)" python3 -B tests/test_install.py
 	python3 -B tests/test_example.py
+	@if [ -z "$(KMASK_FRESH_TREE)" ]; then sh tests/test_build_dir.sh; fi
 	@set -e; for binary in $(TESTS); do \
 		printf '\n== %s ==\n' "$$binary"; \
 		"$$binary"; \
